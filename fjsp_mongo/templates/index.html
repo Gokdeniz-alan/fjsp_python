@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>FJSP Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1020; --card: #111833; --muted:#8ea0c9; --accent:#6ea8fe; --ok:#5ac08a; --warn:#ffbb55;
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Inter, system-ui, Arial; background: var(--bg); color: #e6edff; }
+    .wrap { max-width: 1100px; margin: 32px auto; padding: 0 16px; }
+    .header { display:flex; align-items:center; justify-content:space-between; margin-bottom: 24px; }
+    h1 { font-size: 28px; margin:0; }
+    .btns { display:flex; gap:12px; }
+    .btn {
+      background: var(--accent); color:#081225; border:none; border-radius: 10px;
+      padding: 12px 16px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 18px rgba(110,168,254,.25);
+    }
+    .btn.secondary { background:#22315f; color:#e6edff; }
+    .grid { display:grid; grid-template-columns: repeat(12, 1fr); gap:16px; }
+    .card {
+      grid-column: span 6;
+      background: var(--card); border:1px solid #1c2550; border-radius: 14px; padding:16px;
+    }
+    .kpi { display:flex; align-items:baseline; gap:10px; font-size: 28px; font-weight:800; }
+    .kpi small { font-size:13px; color: var(--muted); font-weight:600; }
+    .muted { color: var(--muted); }
+    .row { display:flex; gap:16px; }
+    .pill { background:#16204a; padding:6px 10px; border-radius: 999px; font-size: 12px; color:#bcd0ff; }
+    .footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
+    a.link { color: #9bc0ff; text-decoration: none; border-bottom:1px dotted #9bc0ff; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>FJSP Üretim Planlama — Dashboard</h1>
+      <div class="btns">
+        <button class="btn" onclick="location.href='/gantt'">Gantt’ı Aç</button>
+        <button class="btn secondary" id="solveBtn">Çözümü Çalıştır</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="kpi" title="Son çözümün süresi (solver çalıştırma süresi)">
+          <span id="solveMs">—</span><small>ms</small>
+        </div>
+        <div class="muted">Son çözüm süresi</div>
+      </div>
+      <div class="card">
+        <div class="kpi" title="Maktu iş bitiş zamanı - başlangıç zamanı (dk)">
+          <span id="makespan">—</span><small>dk</small>
+        </div>
+        <div class="muted">Makespan</div>
+      </div>
+
+      <div class="card">
+        <div class="kpi"><span id="machinesCount">—</span></div>
+        <div class="row"><span class="pill">Cutting</span><span class="pill">Carving</span><span class="pill">Splitting</span><span class="pill">Facing</span></div>
+        <div class="muted" style="margin-top:8px;">Makine Sayısı</div>
+      </div>
+      <div class="card">
+        <div class="kpi"><span id="tasksCount">—</span></div>
+        <div class="muted">Task Sayısı</div>
+      </div>
+    </div>
+
+    <div class="footer" id="lastInfo">Son çözüm: —</div>
+  </div>
+
+  <script>
+    async function refreshStats() {
+      const r = await fetch('/stats');
+      const s = await r.json();
+      document.getElementById('solveMs').textContent = s.solve_duration_ms ?? '—';
+      document.getElementById('makespan').textContent = s.makespan_min ?? '—';
+      document.getElementById('machinesCount').textContent = s.machines_count ?? '—';
+      document.getElementById('tasksCount').textContent = s.tasks_count ?? '—';
+
+      const now = new Date().toLocaleString();
+      document.getElementById('lastInfo').textContent =
+        `Son görüntüleme: ${now}` + (s.solve_duration_ms ? ` • Son çözüm süresi: ${s.solve_duration_ms} ms` : '');
+    }
+
+    document.getElementById('solveBtn').addEventListener('click', async () => {
+      try {
+        const r = await fetch('/solve', { method: 'POST' });
+        if (!r.ok) { alert('Solver çalıştırılamadı'); return; }
+        await refreshStats();
+        // İsteğe bağlı: başarı bildirimi
+        alert('Çözüm güncellendi. Gantt’ta yeni planı görebilirsiniz.');
+      } catch {
+        alert('Sunucuya erişilemedi.');
+      }
+    });
+
+    refreshStats();
+  </script>
+</body>
+</html>

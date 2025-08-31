@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>FJSP Gantt Chart</title>
+    <link rel="stylesheet" href="https://cdn.dhtmlx.com/gantt/edge/dhtmlxgantt.css">
+    <script src="https://cdn.dhtmlx.com/gantt/edge/dhtmlxgantt.js"></script>
+    <style>
+        html, body { height: 100%; padding: 0; margin: 0; }
+        #gantt_here { width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+<div id="gantt_here"></div>
+<script>
+    gantt.config.xml_date = "%Y-%m-%d %H:%i";
+
+    gantt.config.columns = [
+        {name: "text", label: "Machine / Task", tree: true, width: '*'},
+        {name: "start_date", label: "Start time", align: "center"},
+        {name: "duration", label: "Duration", align: "center"}
+    ];
+
+    gantt.config.drag_move = true;
+    gantt.config.drag_resize = true;
+    gantt.config.drag_progress = false;
+
+    gantt.init("gantt_here");
+
+    fetch("/gantt-data")
+        .then(response => response.json())
+        .then(data => {
+            gantt.parse(data);
+        });
+
+    gantt.attachEvent("onAfterTaskUpdate", function(id, item){
+        fetch("/update-task", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                id: id,
+                start_time: item.start_date,
+                duration: item.duration,
+                machine_id: item.machine_id
+            })
+        }).then(res => console.log("Task updated"));
+    });
+</script>
+</body>
+</html>

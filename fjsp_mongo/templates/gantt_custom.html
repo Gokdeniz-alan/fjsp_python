@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>FJSP Custom Gantt</title>
+<style>
+/* ... (stil aynen seninle aynı) ... */
+body { font-family: Arial; margin: 0; padding: 0; }
+.gantt-container { width: 100%; overflow-x: auto; }
+.gantt-row { display: flex; border-bottom: 1px solid #ddd; height: 40px; align-items: center; position: relative; }
+.machine-name { width: 200px; padding: 5px; font-weight: bold; border-right: 1px solid #ccc; }
+.task-area { position: relative; flex: 1; height: 100%; }
+.task-bar { position: absolute; top: 5px; height: 30px; color: white; text-align: center; line-height: 30px; border-radius: 4px; font-size: 14px; cursor: move; font-weight: bold; z-index: 2; }
+.timeline-grid { position: absolute; top: 0; bottom: 0; width: 5000px; background: repeating-linear-gradient(to right, #f9f9f9, #f9f9f9 50px, #fff 50px, #fff 100px); z-index: 1; }
+.resize-handle { position: absolute; top: 0; width: 6px; height: 100%; background: rgba(255,255,255,0.6); cursor: ew-resize; }
+.resize-handle.left { left: 0; }
+.resize-handle.right { right: 0; }
+</style>
+</head>
+<body>
+<div class="gantt-container" id="ganttContainer"></div>
+
+<script>
+const colors = ["#5DA5DA","#FAA43A","#60BD68","#F17CB0","#B2912F","#B276B2","#DECF3F","#F15854","#4D4D4D","#F781BF","#A65628","#984EA3","#999999","#66C2A5","#FC8D62","#8DA0CB","#E78AC3","#A6D854","#FFD92F","#E5C494"];
+
+fetch("/gantt-data")
+  .then(res => res.json())
+  .then(data => {
+    const ganttContainer = document.getElementById("ganttContainer");
+    const machines = data.machines;
+    const tasks = data.tasks;
+
+    const scale = 5; // 1 dk = 5px
+    let draggedTask = null;
+    let resizingTask = null;
+    let resizeSide = null;
+
+    machines.forEach(m => {
+      const row = document.createElement("div");
+      row.className = "gantt-row";
+
+      const machineDiv = document.createElement("div");
+      machineDiv.className = "machine-name";
+      machineDiv.textContent = m.name;
+
+      const taskArea = document.createElement("div");
+      taskArea.className = "task-area";
+      taskArea.dataset.machineId = m.id;
+
+      const grid = document.createElement("div");
+      grid.className = "timeline-grid";
+      taskArea.appendChild(grid);
+
+      // ---- DROP ----
+      taskArea.ondragover = (e) => e.preventDefault();
+      taskArea.ondrop = async (e) => {
+        if (!draggedTask) return;
+        const prevParent = draggedTask.parentNode;
+        const prevLeft   = draggedTask.style.left;
+        const prevMachine= draggedTask.dataset.machine;
+        const prevStart  = draggedTask.dataset.start;
+        const prevDur    = draggedTask.dataset.duration;
+
+        const dropX = e.offsetX;
+        const newStart = Math.max(0, Math.round(dropX / scale));
+        const newMachineId = parseInt(taskArea.dataset.machineId);
+        const duration = parseInt(draggedTask.dataset.duration);
+
+        // optimistic UI
+        draggedTask.style.left = dropX + "px";
+        draggedTask.dataset.start = newStart;
+        draggedTask.dataset.machine = newMachineId;
+        if (draggedTask.parentNode !== taskArea) taskArea.appendChild(draggedTask);
+
+        try {
+          const res = await fetch("/update-task", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+              id: parseInt(draggedTask.dataset.id),
+              start_time: newStart,
+              duration: duration,
+              machine_id: newMachineId
+            })
+          });
+
+          if (!res.ok) {
+            const err = await res.json().catch(()=>({reason:"Bilinmeyen hata"}));
+            // revert
+            prevParent.appendChild(draggedTask);
+            draggedTask.style.left = prevLeft;
+            draggedTask.dataset.machine = prevMachine;
+            draggedTask.dataset.start   = prevStart;
+            alert("Geçersiz işlem: " + (err.reason || "kural ihlali"));
+            return;
+          }
+
+          // Başarılı → solver yeni çözümü yazdı. En temiz yol: yeniden yükle.
+          location.reload();
+
+        } catch (e2) {
+          // revert
+          prevParent.appendChild(draggedTask);
+          draggedTask.style.left = prevLeft;
+          draggedTask.dataset.machine = prevMachine;
+          draggedTask.dataset.start   = prevStart;
+          alert("Sunucuya erişilemedi.");
+        }
+      };
+
+      // Bu makineye ait tasklar
+      const machineTasks = tasks.filter(t => t.machine_id === m.id);
+      machineTasks.forEach(t => {
+        const bar = document.createElement("div");
+        bar.className = "task-bar";
+        bar.textContent = "Job " + t.job_id;
+
+        const left = t.start * scale;
+        const width = (t.end - t.start) * scale;
+
+        bar.style.left = left + "px";
+        bar.style.width = width + "px";
+        bar.style.backgroundColor = colors[t.job_id % colors.length];
+
+        bar.draggable = true;
+        bar.dataset.id = t.id;
+        bar.dataset.duration = t.end - t.start;
+        bar.dataset.machine  = t.machine_id;
+        bar.dataset.start    = t.start;
+
+        bar.ondragstart = () => { draggedTask = bar; };
+
+        // ---- RESIZE ----
+        const leftHandle = document.createElement("div");
+        leftHandle.className = "resize-handle left";
+        const rightHandle = document.createElement("div");
+        rightHandle.className = "resize-handle right";
+
+        leftHandle.onmousedown = (e) => { resizingTask = bar; resizeSide = "left"; e.stopPropagation(); };
+        rightHandle.onmousedown = (e) => { resizingTask = bar; resizeSide = "right"; e.stopPropagation(); };
+
+        bar.appendChild(leftHandle);
+        bar.appendChild(rightHandle);
+
+        taskArea.appendChild(bar);
+      });
+
+      row.appendChild(machineDiv);
+      row.appendChild(taskArea);
+      ganttContainer.appendChild(row);
+    });
+
+    // ---- RESIZE hareketi ----
+    document.onmousemove = (e) => {
+      if (resizingTask) {
+        const rect = resizingTask.parentNode.getBoundingClientRect();
+        const offsetX = e.clientX - rect.left;
+
+        if (resizeSide === "left") {
+          let newWidth = parseInt(resizingTask.style.width) + (parseInt(resizingTask.style.left) - offsetX);
+          if (newWidth > 10) {
+            resizingTask.style.left = offsetX + "px";
+            resizingTask.style.width = newWidth + "px";
+          }
+        } else if (resizeSide === "right") {
+          let newWidth = offsetX - parseInt(resizingTask.style.left);
+          if (newWidth > 10) {
+            resizingTask.style.width = newWidth + "px";
+          }
+        }
+      }
+    };
+
+    document.onmouseup = async () => {
+      if (resizingTask) {
+        const prevLeft = resizingTask.dataset.start;
+        const prevDur  = resizingTask.dataset.duration;
+
+        const newLeft = parseInt(resizingTask.style.left);
+        const newWidth = parseInt(resizingTask.style.width);
+        const newStart = Math.round(newLeft / scale);
+        const newDuration = Math.round(newWidth / scale);
+
+        resizingTask.dataset.start = newStart;
+        resizingTask.dataset.duration = newDuration;
+
+        try {
+          const res = await fetch("/update-task", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+              id: parseInt(resizingTask.dataset.id),
+              start_time: newStart,
+              duration: newDuration,
+              machine_id: parseInt(resizingTask.dataset.machine)
+            })
+          });
+
+          if (!res.ok) {
+            const err = await res.json().catch(()=>({reason:"Bilinmeyen hata"}));
+            // revert
+            resizingTask.style.left = (prevLeft * scale) + "px";
+            resizingTask.style.width = (prevDur * scale) + "px";
+            resizingTask.dataset.start = prevLeft;
+            resizingTask.dataset.duration = prevDur;
+            alert("Geçersiz işlem: " + (err.reason || "kural ihlali"));
+            resizingTask = null; resizeSide = null;
+            return;
+          }
+
+          // Başarılı → yeni çözümü görmek için yenile
+          location.reload();
+
+        } catch (e2) {
+          // revert
+          resizingTask.style.left = (prevLeft * scale) + "px";
+          resizingTask.style.width = (prevDur * scale) + "px";
+          resizingTask.dataset.start = prevLeft;
+          resizingTask.dataset.duration = prevDur;
+          alert("Sunucuya erişilemedi.");
+        }
+
+        resizingTask = null;
+        resizeSide = null;
+      }
+    };
+  });
+</script>
+</body>
+</html>
